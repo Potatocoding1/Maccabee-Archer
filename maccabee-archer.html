@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Maccabee Archer</title>
+<style>
+:root{--night:#1b1233;--gold:#f5c542;--ink:#fff3d6;--blue:#2b4fa8;--panel:rgba(20,14,42,.88);box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--night);color:var(--ink);font-family:Georgia,"Times New Roman",serif;touch-action:none;user-select:none;-webkit-user-select:none}
+#game,canvas{position:absolute;inset:0;display:block}
+#hud{position:absolute;left:0;right:0;top:env(safe-area-inset-top,0px);display:flex;justify-content:space-between;align-items:flex-start;padding:10px 14px;pointer-events:none;font-size:15px;text-shadow:0 1px 3px #000}
+#hud b{color:var(--gold);font-weight:700}
+#menorah{display:flex;gap:5px;align-items:flex-end;height:46px}
+.c{position:relative;width:7px;height:22px;background:#d9cfae;border-radius:2px;opacity:.55}
+.c.sh{height:30px;width:8px}
+.c i{position:absolute;left:50%;top:-13px;width:9px;height:13px;margin-left:-4.5px;border-radius:50% 50% 50% 50%/65% 65% 35% 35%;background:radial-gradient(#fff 15%,var(--gold) 55%,#ff8a1f);box-shadow:0 0 12px 4px rgba(255,170,40,.7);display:none}
+.c.lit{opacity:1}.c.lit i{display:block;animation:fl .5s infinite alternate}
+@keyframes fl{to{transform:scale(1.15,.92)}}
+.bar{width:120px;height:10px;border:1px solid var(--gold);border-radius:6px;margin-top:6px;overflow:hidden;background:#0006}
+.bar div{height:100%;background:linear-gradient(90deg,#3a64d6,#9fc1ff);width:100%;transition:width .3s}
+#ret{position:absolute;width:48px;height:48px;margin:-24px 0 0 -24px;pointer-events:none;left:50%;top:40%;background:radial-gradient(circle,var(--gold) 0 1.5px,transparent 2px);filter:drop-shadow(0 0 2px #000)}
+#ret::before,#ret::after{content:"";position:absolute;background:var(--gold)}
+#ret::before{left:0;right:0;top:50%;height:2px;margin-top:-1px;background:linear-gradient(90deg,var(--gold) 0 36%,transparent 36% 64%,var(--gold) 64% 100%)}
+#ret::after{top:0;bottom:0;left:50%;width:2px;margin-left:-1px;background:linear-gradient(180deg,var(--gold) 0 36%,transparent 36% 64%,var(--gold) 64% 100%)}
+#ret.cd{opacity:.35}
+#flash{position:absolute;inset:0;background:#c01818;opacity:0;pointer-events:none}
+#banner{position:absolute;left:0;right:0;top:22%;text-align:center;font-size:clamp(24px,5vw,44px);color:var(--gold);text-shadow:0 2px 10px #000;opacity:0;transition:opacity .5s;pointer-events:none}
+#banner.show{opacity:1}
+#ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(10,6,24,.72);padding:20px}
+#ov>div{max-width:460px;text-align:center;background:var(--panel);border:2px solid var(--gold);border-radius:14px;padding:26px 28px}
+#ov h1{margin:0 0 8px;font-size:clamp(28px,6vw,40px);color:var(--gold);line-height:1.1}
+#ov p{margin:8px 0;line-height:1.55;font-size:16px}
+#ov button{margin-top:14px;font:inherit;font-size:18px;padding:11px 28px;border-radius:8px;border:0;background:var(--gold);color:#2a1a00;font-weight:700;cursor:pointer}
+#ov button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+</style></head><body>
+<div id="game"></div>
+<div id="flash"></div><div id="ret"></div><div id="banner"></div>
+<div id="hud">
+ <div>Wave <b id="w">1</b> of 8<br>Score <b id="s">0</b></div>
+ <div id="menorah"></div>
+ <div style="text-align:right">Temple<div class="bar"><div id="hp"></div></div></div>
+</div>
+<div id="ov"><div>
+ <h1>Defend the Temple</h1>
+ <p>The Seleucid army marches on Jerusalem with war elephants. As a Maccabee on the walls, loose arrows to hold the line.</p>
+ <p>Tap or click where you want to strike. Aim ahead of the marchers, since they keep moving. Elephants take several hits. Hold eight waves and the Temple’s lights burn again.</p>
+ <button id="go">Light the first candle</button>
+</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+$('game').appendChild(renderer.domElement);
+const scene=new THREE.Scene(),SKY=0x2a1f4a;
+scene.background=new THREE.Color(SKY);scene.fog=new THREE.Fog(SKY,45,130);
+const cam=new THREE.PerspectiveCamera(62,1,0.05,300);
+cam.position.set(0,3.4,6);cam.lookAt(0,1.6,-20);scene.add(cam);
+scene.add(new THREE.HemisphereLight(0xffd9a0,0x3a3a2a,.95));
+const sun=new THREE.DirectionalLight(0xffc27a,.7);sun.position.set(-20,30,10);scene.add(sun);
+function resize(){renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+
+const mat=c=>new THREE.MeshLambertMaterial({color:c});
+function add(g,geo,c,x=0,y=0,z=0){const m=new THREE.Mesh(geo,mat(c));m.position.set(x,y,z);g.add(m);return m}
+const B=(x,y,z)=>new THREE.BoxGeometry(x,y,z);
+
+// world
+const ground=add(scene,new THREE.PlaneGeometry(220,300),0x6a5a3c,0,0,-100);ground.rotation.x=-Math.PI/2;
+add(scene,B(90,1.4,1.4),0xb9ad92,0,.7,1.6);
+for(let i=-20;i<=20;i++)add(scene,B(1.4,.7,1.4),0xb9ad92,i*2.2,1.75,1.6);
+const moon=new THREE.Mesh(new THREE.SphereGeometry(7,20,20),new THREE.MeshBasicMaterial({color:0xfff1c8,fog:false}));
+moon.position.set(-70,60,-190);scene.add(moon);
+{const p=[];for(let i=0;i<260;i++){const a=Math.random()*6.28,e=.15+Math.random()*1.2;p.push(Math.cos(a)*180,40+Math.sin(e)*90,-60-Math.random()*130)}
+const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+scene.add(new THREE.Points(g,new THREE.PointsMaterial({size:1.3,color:0xffffff,fog:false})))}
+for(let i=0;i<14;i++){const h=add(scene,new THREE.ConeGeometry(10+Math.random()*10,10+Math.random()*12,5),0x3b3358,-130+i*20,5,-170);h.material.fog=true}
+
+// bow (child of camera)
+const cat=new THREE.Group();cam.add(cat);cat.position.set(.55,-.7,-1.8);
+const limb=new THREE.Group();cat.add(limb);limb.rotation.y=Math.PI/2;
+add(limb,new THREE.TorusGeometry(.75,.035,6,28,Math.PI),0x8b5a2b).rotation.z=-Math.PI/2;
+add(cat,B(.09,.35,.09),0x4a2d14,0,0,-.75);
+const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.Float32BufferAttribute([0,.75,0,0,0,0,0,-.75,0],3));
+cat.add(new THREE.Line(sg,new THREE.LineBasicMaterial({color:0xf2ead0})));
+function makeArrow(){const a=new THREE.Group();
+ const s=add(a,new THREE.CylinderGeometry(.02,.02,1.5,6),0xd9c08a,0,0,-.75);s.rotation.x=Math.PI/2;
+ const t=add(a,new THREE.ConeGeometry(.06,.22,6),0xb8bcc4,0,0,-1.6);t.rotation.x=-Math.PI/2;
+ add(a,B(.01,.16,.22),0xc0242a,0,0,-.12);add(a,B(.16,.01,.22),0xf2ead0,0,0,-.12);return a}
+const nock=makeArrow();cat.add(nock);
+function setPull(p){sg.attributes.position.setZ(1,p);sg.attributes.position.needsUpdate=true;nock.position.z=p}
+setPull(.5);
+
+// enemies
+function soldier(){const g=new THREE.Group(),legs=[];
+ for(const s of[-1,1]){const l=add(g,B(.3,.8,.32),0x8a6a4a,s*.2,.4,0);l.geometry.translate(0,-.4,0);l.position.y=.8;legs.push(l)}
+ add(g,B(.7,.9,.45),0xb23a3a,0,1.25,0);
+ add(g,new THREE.SphereGeometry(.27,10,8),0xe0b48a,0,1.95,0);
+ add(g,new THREE.CylinderGeometry(.3,.3,.25,10),0xd4a017,0,2.12,0);
+ add(g,B(.08,.32,.55),0xc0242a,0,2.42,0);
+ const sh=add(g,new THREE.CylinderGeometry(.55,.55,.08,14),0xd4a017,-.5,1.3,.3);sh.rotation.x=Math.PI/2;
+ add(g,new THREE.CylinderGeometry(.04,.04,2.6,6),0x5a2a1a,.5,1.6,.2);
+ g.scale.setScalar(1.15);return{g,legs,r:.7,hp:1,speed:0}}
+function elephant(){const g=new THREE.Group(),legs=[];
+ for(const[x,z]of[[-.75,1.2],[.75,1.2],[-.75,-1.2],[.75,-1.2]]){const l=add(g,B(.65,1.7,.7),0x6c6f7b,x,1.7,z);l.geometry.translate(0,-.85,0);legs.push(l)}
+ add(g,B(2.2,2,3.6),0x7d808c,0,2.7,0);
+ add(g,B(1.5,1.5,1.3),0x7d808c,0,2.9,2.3);
+ add(g,B(.45,1.9,.45),0x7d808c,0,1.9,3.1);
+ for(const s of[-1,1]){const t=add(g,new THREE.ConeGeometry(.13,1.1,6),0xf2ead0,s*.5,2.2,3.2);t.rotation.x=1.9;
+  add(g,B(.2,1.3,1.1),0x6c6f7b,s*1.2,3,1.6)}
+ add(g,B(2.35,.5,2.4),0xa02828,0,3.75,0);
+ add(g,B(1.5,.9,1.5),0x8a5a2b,0,4.4,0);
+ add(g,B(.08,1.4,.08),0x5a2a1a,.7,5.5,.7);add(g,B(.7,.5,.05),0xc0242a,1.05,5.9,.7);
+ add(g,new THREE.SphereGeometry(.3,8,8),0xe0b48a,0,5.1,0);
+ g.scale.setScalar(1.3);return{g,legs,r:2.6,hp:5,speed:0}}
+
+let state='menu',wave=1,score=0,hp=10,enemies=[],dying=[],shots=[],fx=[],q=[],spawnT=0,breakT=0,between=false,cd=0,armT=-1,shake=0,flash=0;
+const mh=$('menorah');
+for(let i=0;i<9;i++){const c=document.createElement('div');c.className='c'+(i==4?' sh':'');c.innerHTML='<i></i>';mh.appendChild(c)}
+const slots=[0,1,2,3,5,6,7,8];
+function light(n){mh.children[slots[n-1]].classList.add('lit')}
+function banner(t,ms=2400){const b=$('banner');b.textContent=t;b.classList.add('show');setTimeout(()=>b.classList.remove('show'),ms)}
+function hud(){$('w').textContent=wave;$('s').textContent=score;$('hp').style.width=Math.max(0,hp*10)+'%'}
+
+function beginWave(n){wave=n;between=false;
+ const s=5+n*2,e=n<2?0:Math.min(n-1,6);q=[];
+ for(let i=0;i<s;i++)q.push('s');for(let i=0;i<e;i++)q.push('e');
+ q.sort(()=>Math.random()-.5);spawnT=1.5;
+ banner(n==8?'Final wave: hold the line!':`Wave ${n}`);hud()}
+function spawn(t){const o=t=='e'?elephant():soldier();
+ o.type=t;o.speed=t=='e'?2.4+wave*.12:4.8+wave*.24;o.max=o.hp;o.ph=Math.random()*6;
+ o.g.position.set((Math.random()-.5)*44,0,-85);scene.add(o.g);enemies.push(o)}
+function reset(){[...enemies,...dying].forEach(o=>scene.remove(o.g));shots.forEach(s=>scene.remove(s.m));
+ enemies=[];dying=[];shots=[];score=0;hp=10;cd=0;armT=-1;
+ [...mh.children].forEach((c,i)=>c.classList.toggle('lit',i==4))}
+function start(){reset();$('ov').style.display='none';state='play';beginWave(1)}
+$('go').onclick=start;
+
+function kill(o){enemies.splice(enemies.indexOf(o),1);o.t=0;o.dir=Math.random()<.5?-1:1;dying.push(o);score+=o.type=='e'?50:10;hud()}
+function burst(p,n,c,sp){for(let i=0;i<n;i++){const m=add(scene,B(.3,.3,.3),c,p.x,p.y,p.z);
+ fx.push({m,v:new THREE.Vector3((Math.random()-.5)*sp,Math.random()*sp*.9+2,(Math.random()-.5)*sp),life:.9})}}
+function explode(p){const R=1.4;
+ for(const o of[...enemies]){const d=Math.hypot(o.g.position.x-p.x,o.g.position.z-p.z);
+  if(d<R+o.r){o.hp-=1;o.g.position.z-=.5;o.pulse=.25;if(o.hp<=0)kill(o)}}
+ const r=new THREE.Mesh(new THREE.SphereGeometry(1,14,10),new THREE.MeshBasicMaterial({color:0xffa84a,transparent:true,opacity:.7}));
+ r.position.set(p.x,.5,p.z);scene.add(r);fx.push({m:r,ring:true,life:.35,R});
+ burst(new THREE.Vector3(p.x,.4,p.z),6,0x7a6540,5);
+ shake=Math.max(shake,.04)}
+
+function hitShot(s){const o=s.tg;
+ if(o&&enemies.includes(o)){o.hp-=1;o.g.position.z-=.5;o.pulse=.25;burst(s.to,4,0xc0242a,4);if(o.hp<=0)kill(o)}
+ else explode(s.to)}
+const ray=new THREE.Raycaster(),plane=new THREE.Plane(new THREE.Vector3(0,1,0),0),tmp=new THREE.Vector3();
+const ret=$('ret');
+function aim(x,y){ret.style.left=x+'px';ret.style.top=y+'px'}
+function fire(x,y){if(state!='play'||cd>0)return;
+ ray.setFromCamera({x:x/innerWidth*2-1,y:-(y/innerHeight*2-1)},cam);
+ let to,tg=null;const hit=ray.intersectObjects(enemies.map(o=>o.g),true)[0];
+ if(hit){to=hit.point.clone();let p=hit.object;while(p&&!enemies.some(o=>o.g===p))p=p.parent;tg=enemies.find(o=>o.g===p)||null}
+ else if(ray.ray.intersectPlane(plane,tmp)&&tmp.z>-95)to=tmp.clone();else return;
+ const from=cam.localToWorld(new THREE.Vector3(.55,-.7,-2.4)),d=from.distanceTo(to);
+ const m=new THREE.Group(),a=makeArrow();a.rotation.y=Math.PI;m.add(a);scene.add(m);
+ shots.push({m,from,to,tg,t:0,T:.08+d*.003,H:0});cd=.5;armT=0;nock.visible=false;setPull(0)}
+addEventListener('pointermove',e=>aim(e.clientX,e.clientY));
+$('game').addEventListener('pointerdown',e=>{aim(e.clientX,e.clientY);fire(e.clientX,e.clientY)});
+addEventListener('pointerdown',e=>{if(e.target.closest('#ov'))return});
+
+function end(win){state='over';const o=$('ov');o.style.display='flex';
+ o.querySelector('h1').textContent=win?'A great miracle happened here':'The Temple has fallen';
+ o.querySelector('p').textContent=win?'You held eight waves. All eight candles burn, and the Temple’s lamp is lit again.':'The army broke through. Rally and try again.';
+ o.querySelectorAll('p')[1].textContent=`Final score: ${score}`;$('go').textContent='Defend again'}
+
+let last=performance.now();
+function loop(now){requestAnimationFrame(loop);const dt=Math.min((now-last)/1000,.05);last=now;
+ if(state=='play'){
+  spawnT-=dt;if(q.length&&spawnT<=0){spawn(q.pop());spawnT=Math.max(.5,1.3-wave*.08)}
+  for(const o of[...enemies]){o.g.position.z+=o.speed*dt;o.ph+=dt*o.speed*(o.type=='e'?1.4:1.6);
+   o.legs.forEach((l,i)=>l.rotation.x=Math.sin(o.ph+i*1.6)*.55);
+   o.g.position.y=Math.abs(Math.sin(o.ph))*(o.type=='e'?.12:.18);
+   if(o.pulse>0){o.pulse-=dt;const k=1+o.pulse*.6,b=o.type=='e'?1.3:1.15;o.g.scale.set(b*k,b/k,b*k)}
+   if(o.g.position.z>=1){scene.remove(o.g);enemies.splice(enemies.indexOf(o),1);
+    hp-=o.type=='e'?3:1;flash=.55;shake=.7;hud();if(hp<=0){end(false);break}}}
+  if(state=='play'&&!between&&!q.length&&!enemies.length){between=true;light(wave);
+   if(wave==8){banner('All eight candles burn!',4000);setTimeout(()=>end(true),2500)}
+   else{breakT=3.5;banner(`Candle ${wave} lit`)}}
+  if(between&&wave<8){breakT-=dt;if(breakT<=0)beginWave(wave+1)}
+ }
+ if(cd>0){cd-=dt;ret.classList.toggle('cd',cd>0)}else ret.classList.remove('cd');
+ if(armT>=0){armT+=dt;nock.visible=armT>=.1;setPull(armT<.1?0:Math.min(.5,(armT-.1)*1.25));
+  if(armT>.5){armT=-1;nock.visible=true;setPull(.5)}}
+ for(const s of[...shots]){s.t+=dt;const u=Math.min(1,s.t/s.T);
+  const P=k=>new THREE.Vector3(s.from.x+(s.to.x-s.from.x)*k,s.from.y+(s.to.y-s.from.y)*k+4*s.H*k*(1-k),s.from.z+(s.to.z-s.from.z)*k);
+  s.m.position.copy(P(u));s.m.lookAt(P(Math.min(1,u+.03)));
+  if(u>=1){scene.remove(s.m);shots.splice(shots.indexOf(s),1);hitShot(s)}}
+ for(const o of[...dying]){o.t+=dt;o.g.rotation.z=Math.min(o.t*4,1.45)*o.dir;
+  if(o.t>.5)o.g.position.y-=dt*(o.type=='e'?1.6:3);
+  if(o.t>1.4){scene.remove(o.g);dying.splice(dying.indexOf(o),1)}}
+ for(const f of[...fx]){f.life-=dt;
+  if(f.ring){const k=1-f.life/.35;f.m.scale.setScalar(.5+f.R*k);f.m.material.opacity=.7*(1-k)}
+  else{f.v.y-=22*dt;f.m.position.addScaledVector(f.v,dt);f.m.rotation.x+=dt*5}
+  if(f.life<=0){scene.remove(f.m);fx.splice(fx.indexOf(f),1)}}
+ shake*=Math.pow(.02,dt);cam.position.x=(Math.random()-.5)*shake;cam.position.y=3.4+(Math.random()-.5)*shake;
+ flash*=Math.pow(.05,dt);$('flash').style.opacity=flash;
+ renderer.render(scene,cam)}
+hud();requestAnimationFrame(loop);
+</script></body></html>
